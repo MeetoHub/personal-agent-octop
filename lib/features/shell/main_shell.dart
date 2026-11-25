@@ -6,6 +6,8 @@ import '../../core/theme/octop_theme.dart';
 import '../../core/theme/octop_tokens.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/icons/octop_icons.dart';
+import '../browser/browser_overlay.dart';
+import '../phone/phone_pip_host.dart';
 
 class MainShell extends StatelessWidget {
   const MainShell({super.key, required this.navigationShell});
@@ -17,7 +19,13 @@ class MainShell extends StatelessWidget {
     final imeShown = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: navigationShell,
+      body: Stack(
+        children: [
+          navigationShell,
+          if (navigationShell.currentIndex == 0) const PhonePipHost(),
+          const BrowserOverlay(),
+        ],
+      ),
       bottomNavigationBar: imeShown
           ? const SizedBox.shrink()
           : _BottomBar(

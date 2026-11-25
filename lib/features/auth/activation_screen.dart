@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/enrollment.dart';
@@ -158,7 +159,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                   ),
                   const SizedBox(height: 16),
                   Pressable(
-                    onTap: widget.busy ? null : () => _showScannerPlaceholder(),
+                    onTap: widget.busy ? null : _scan,
                     child: Container(
                       height: 42,
                       alignment: Alignment.center,
@@ -242,26 +243,16 @@ class _ActivationScreenState extends State<ActivationScreen> {
     );
   }
 
-  void _showScannerPlaceholder() {
-    final c = context.octop;
-    showDialog<void>(
+  Future<void> _scan() async {
+    final raw = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: c.bgElevated,
-        title: Text('扫码', style: TextStyle(color: c.textPrimary)),
-        content: Text(
-          '扫码页将在 P3 接入 Flutter 相机。现在可以先粘贴激活码。',
-          style: TextStyle(color: c.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+      barrierColor: Colors.black,
+      builder: (context) => const _QrDialog(),
     );
+    if (raw == null || raw.trim().isEmpty) return;
+    _applyInput(raw);
   }
+
 }
 
 class _FieldBox extends StatelessWidget {
@@ -351,6 +342,90 @@ class _Alert extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(fontSize: 13, height: 19 / 13, color: color),
+      ),
+    );
+  }
+}
+
+class _QrDialog extends StatefulWidget {
+  const _QrDialog();
+
+  @override
+  State<_QrDialog> createState() => _QrDialogState();
+}
+
+class _QrDialogState extends State<_QrDialog> {
+  final _controller = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: Stack(
+        children: [
+          MobileScanner(
+            controller: _controller,
+            onDetect: (capture) {
+              if (_handled) return;
+              for (final barcode in capture.barcodes) {
+                final raw = barcode.rawValue;
+                if (raw != null && raw.trim().isNotEmpty) {
+                  _handled = true;
+                  Navigator.of(context).pop(raw);
+                  return;
+                }
+              }
+            },
+            errorBuilder: (context, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  '相机不可用：$error\n可以先返回粘贴激活码。',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ),
+            ),
+          ),
+          Center(
+            child: Container(
+              width: 260,
+              height: 260,
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.white, width: 2),
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 46,
+            child: const Text(
+              '把激活二维码放进框内',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 8,
+            left: 8,
+            child: IconButton(
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.close, color: Colors.white),
+            ),
+          ),
+        ],
       ),
     );
   }

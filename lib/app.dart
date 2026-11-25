@@ -9,6 +9,8 @@ import 'core/router/app_router.dart';
 import 'core/theme/octop_theme.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/auth/activation_screen.dart';
+import 'state/app_events.dart';
+import 'state/notifications_controller.dart';
 import 'state/session_controller.dart';
 import 'widgets/glass.dart';
 
@@ -53,10 +55,21 @@ class _OctopAppState extends State<OctopApp> {
                 dark ? Brightness.light : Brightness.dark,
             systemNavigationBarContrastEnforced: false,
           ),
-          child: Consumer(
-            builder: (context, ref, _) {
+          child: ThemeScope(
+            controller: _theme,
+            child: Consumer(
+              builder: (context, ref, _) {
               final session = ref.watch(sessionProvider);
+              final events = ref.watch(appEventsProvider);
               final theme = buildOctopTheme(colors);
+              if (session.status == SessionStatus.loggedIn &&
+                  events.ticketId != null) {
+                final ticket = events.ticketId!;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  appRouter.push('/ticket/$ticket');
+                  ref.read(appEventsProvider.notifier).consumeTicket();
+                });
+              }
               Widget app;
               switch (session.status) {
                 case SessionStatus.checking:
@@ -83,6 +96,7 @@ class _OctopAppState extends State<OctopApp> {
                     ),
                   );
                 case SessionStatus.loggedIn:
+                  ref.watch(notificationsProvider);
                   app = MaterialApp.router(
                     title: 'Octop',
                     debugShowCheckedModeBanner: false,
@@ -97,7 +111,8 @@ class _OctopAppState extends State<OctopApp> {
                   );
               }
               return app;
-            },
+              },
+            ),
           ),
         );
       },

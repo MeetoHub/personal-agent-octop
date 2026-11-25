@@ -6,6 +6,8 @@ import '../core/api/endpoints.dart';
 import '../core/api/octop_client.dart';
 import '../core/auth/enrollment.dart';
 import '../core/auth/native_auth.dart';
+import 'package:flutter/services.dart';
+import '../core/sync/sync_repository.dart';
 
 enum SessionStatus { checking, loggedOut, loggedIn }
 
@@ -59,6 +61,7 @@ class SessionController extends Notifier<SessionState> {
 
   @override
   SessionState build() {
+    SyncRepository().onKeyInvalid = onKeyInvalid;
     Future.microtask(restore);
     return const SessionState(status: SessionStatus.checking);
   }
@@ -70,6 +73,8 @@ class SessionController extends Notifier<SessionState> {
       final snapshot = await NativeAuth.snapshot();
       final endpoint = snapshot.endpoint;
       _client.updateEndpoint(endpoint, snapshot.appKey);
+      SyncRepository().setEndpointAndToken(endpoint, snapshot.appKey);
+      _linkRestart();
       if (!snapshot.hasAppKey) {
         await NativeAuth.clearAppKey();
         state = SessionState(
@@ -176,6 +181,8 @@ class SessionController extends Notifier<SessionState> {
       );
       final normalized = Endpoints.normalize(base);
       _client.updateEndpoint(normalized, result.appKey);
+      SyncRepository().setEndpointAndToken(normalized, result.appKey);
+      _linkRestart();
       state = SessionState(
         status: SessionStatus.loggedIn,
         endpoint: normalized,
@@ -194,6 +201,8 @@ class SessionController extends Notifier<SessionState> {
     final endpoint = state.endpoint;
     await NativeAuth.clearAppKey();
     _client.updateEndpoint(endpoint, '');
+    SyncRepository().setEndpointAndToken(endpoint, '');
+    _linkStop();
     state = SessionState(
       status: SessionStatus.loggedOut,
       endpoint: endpoint,
@@ -205,11 +214,21 @@ class SessionController extends Notifier<SessionState> {
     final endpoint = state.endpoint;
     NativeAuth.clearAppKey();
     _client.updateEndpoint(endpoint, '');
+    SyncRepository().setEndpointAndToken(endpoint, '');
+    _linkStop();
     state = SessionState(
       status: SessionStatus.loggedOut,
       endpoint: endpoint,
       error: '该设备已被移除，请在网页端重新授权',
     );
+  }
+
+  void _linkRestart() {
+    const MethodChannel('octop/native').invokeMethod<void>('link.restart');
+  }
+
+  void _linkStop() {
+    const MethodChannel('octop/native').invokeMethod<void>('link.stop');
   }
 
   String _readMessage(OctopResponse response) {

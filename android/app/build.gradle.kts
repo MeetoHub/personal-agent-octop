@@ -87,6 +87,11 @@ dependencies {
 
     // 长期凭据：沿用旧版的 EncryptedSharedPreferences 文件与键
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // 健康数据：Health Connect 读取（版本与旧版一致）
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha11")
+    // 手机桥（局域网 HTTP 能力桥）
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
 
 flutter {

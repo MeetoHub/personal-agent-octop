@@ -93,3 +93,18 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
     super.dispose();
   }
 }
+
+/// 让任意页面拿到当前主题控制器（应用设置里的外观选择器用）。
+class ThemeScope extends InheritedNotifier<ThemeController> {
+  const ThemeScope({
+    super.key,
+    required ThemeController controller,
+    required super.child,
+  }) : super(notifier: controller);
+
+  static ThemeController of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<ThemeScope>();
+    assert(scope != null, 'ThemeScope 不在当前 widget 树里');
+    return scope!.notifier!;
+  }
+}
