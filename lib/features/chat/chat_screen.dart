@@ -18,6 +18,7 @@ import '../../core/theme/octop_tokens.dart';
 import '../../core/ws/chat_socket.dart';
 import '../../state/app_events.dart';
 import '../../state/brief_controller.dart';
+import '../../state/browser_controller.dart';
 import '../../state/chat_controller.dart';
 import '../../state/workspace_controller.dart';
 import '../../widgets/common.dart';
@@ -965,6 +966,7 @@ class _MessageView extends StatelessWidget {
               ),
               const SizedBox(height: 6),
             ],
+            if (isLast) const _InlineBrowserCard(),
             if (message.text.trim().isNotEmpty)
               _SwipeReply(
                 onReply: onReply,
@@ -1605,6 +1607,82 @@ class _ComposerArea extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _InlineBrowserCard extends ConsumerWidget {
+  const _InlineBrowserCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(browserProvider);
+    if (!state.visible || state.frame == null) return const SizedBox.shrink();
+    final c = context.octop;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Pressable(
+        onTap: () => context.push('/browser'),
+        child: Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: c.bgElevated,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: c.borderPrimary),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 7, 10, 5),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: state.error != null ? c.danger : c.success,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        state.url.isEmpty ? '浏览器' : state.url,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.open_in_full,
+                      size: 13,
+                      color: c.textTertiary,
+                    ),
+                  ],
+                ),
+              ),
+              ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(14),
+                ),
+                child: Image.memory(
+                  state.frame!,
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.low,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
