@@ -57,8 +57,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
         children: [
           Row(
             children: [
-              const PageHeader(title: '任务'),
-              const Spacer(),
+              const Expanded(child: PageHeader(title: '任务')),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

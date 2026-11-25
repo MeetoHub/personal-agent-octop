@@ -8,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../core/sync/sync_repository.dart';
 import '../../core/theme/octop_theme.dart';
 import '../../state/brief_controller.dart';
+import '../../state/workspace_controller.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/icons/octop_icons.dart';
@@ -47,7 +48,7 @@ class _BriefScreenState extends ConsumerState<BriefScreen> {
     });
     final agentId = brief.agentId.isNotEmpty
         ? brief.agentId
-        : ref.read(briefProvider)?.agentId ?? '';
+        : ref.read(workspaceProvider).activeAgentId;
     final url = _urlFor(brief, agentId);
     if (url == null) {
       setState(() {

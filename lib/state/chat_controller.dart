@@ -10,6 +10,7 @@ import '../core/model/models.dart';
 import '../core/sync/sync_repository.dart';
 import '../core/system/native_notify.dart';
 import '../core/ws/chat_socket.dart';
+import 'browser_controller.dart';
 import 'workspace_controller.dart';
 
 class ToolCall {
@@ -199,6 +200,9 @@ class ChatController extends Notifier<ChatState> {
   ChatSocket? _socket;
   int _turnStartedAt = 0;
   int _thinkingStartedAt = 0;
+  int _browserRunning = 0;
+  Timer? _browserShowTimer;
+  Timer? _browserHideTimer;
 
   String get _agentId => ref.read(workspaceProvider).activeAgentId;
 
@@ -475,6 +479,7 @@ class ChatController extends Notifier<ChatState> {
   }
 
   void stopTurn() {
+    _endBrowserTurn();
     _finalizeThinking();
     _dropEmptyTail();
     final tid = state.threadId;
@@ -581,6 +586,7 @@ class ChatController extends Notifier<ChatState> {
           }
         }
       case ChatDone():
+        _endBrowserTurn();
         _finalizeThinking();
         _dropEmptyTail();
         state = state.copyWith(busy: false);
@@ -588,6 +594,7 @@ class ChatController extends Notifier<ChatState> {
         _notifyIfBackground();
         _flushQueue();
       case ChatFailure():
+        _endBrowserTurn();
         _finalizeThinking();
         _appendAssistant('⚠ ${event.message}');
         state = state.copyWith(busy: false);
@@ -655,6 +662,7 @@ class ChatController extends Notifier<ChatState> {
   }
 
   void _upsertTool(ChatTool event) {
+    _noteBrowserTool(event);
     final list = state.messages;
     final last = list.isEmpty ? null : list.last;
     final ChatMessage msg;
@@ -707,6 +715,33 @@ class ChatController extends Notifier<ChatState> {
     } else {
       state = state.copyWith(messages: [...list, updated]);
     }
+  }
+
+  void _noteBrowserTool(ChatTool event) {
+    final browser = event.name.toLowerCase().contains('browser') ||
+        (event.display?.contains('浏览器') ?? false);
+    if (!browser) return;
+    if (event.phase == 'result') {
+      _browserRunning = (_browserRunning - 1).clamp(0, 999);
+      return;
+    }
+    _browserRunning++;
+    if (ref.read(browserProvider).visible) return;
+    _browserShowTimer?.cancel();
+    _browserShowTimer = Timer(const Duration(milliseconds: 600), () {
+      if (_browserRunning > 0) {
+        ref.read(browserProvider.notifier).show();
+      }
+    });
+  }
+
+  void _endBrowserTurn() {
+    _browserShowTimer?.cancel();
+    if (!ref.read(browserProvider).visible) return;
+    _browserHideTimer?.cancel();
+    _browserHideTimer = Timer(const Duration(milliseconds: 900), () {
+      ref.read(browserProvider.notifier).hide();
+    });
   }
 
   void _appendAssistant(String delta) {
