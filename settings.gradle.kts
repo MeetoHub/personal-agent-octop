@@ -29,3 +29,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "OctopMobile"
 include(":app")
+include(":mika-core")
+include(":mika-phone")
