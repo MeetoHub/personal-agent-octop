@@ -164,8 +164,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
           const SizedBox(height: 22),
           Row(
             children: [
-              const SectionHeader(title: '定时任务'),
-              const Spacer(),
+              const Expanded(child: SectionHeader(title: '定时任务')),
               Pressable(
                 onTap: () => context.push('/schedule'),
                 child: Text(

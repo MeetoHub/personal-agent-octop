@@ -25,12 +25,24 @@ class AuroraBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = context.octop.isDark;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        CustomPaint(painter: _AuroraPainter(dark)),
-        if (child != null) child!,
-      ],
+    final base = dark
+        ? const [Color(0xFF0B1020), Color(0xFF121024), Color(0xFF1A1118)]
+        : const [Color(0xFFEFF5FF), Color(0xFFF6F2FF), Color(0xFFFFF2E9)];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: base,
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(painter: _AuroraPainter(dark)),
+          if (child != null) child!,
+        ],
+      ),
     );
   }
 }
@@ -151,7 +163,7 @@ class Glass extends StatelessWidget {
     Widget body = Stack(
       fit: StackFit.passthrough,
       children: [
-        content,
+        Positioned.fill(child: content),
         Padding(
           padding: padding ?? EdgeInsets.zero,
           child: child,

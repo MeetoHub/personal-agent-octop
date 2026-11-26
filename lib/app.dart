@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/router/app_router.dart';
 import 'core/theme/octop_theme.dart';
+import 'core/theme/octop_tokens.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/auth/activation_screen.dart';
 import 'state/app_events.dart';
@@ -100,6 +101,7 @@ class _OctopAppState extends State<OctopApp> {
                   app = MaterialApp.router(
                     title: 'Octop',
                     debugShowCheckedModeBanner: false,
+                    color: theme.extension<OctopColors>()?.bgPage,
                     theme: theme,
                     darkTheme: theme,
                     themeMode: dark ? ThemeMode.dark : ThemeMode.light,
@@ -127,6 +129,7 @@ class _OctopAppState extends State<OctopApp> {
       MaterialApp(
         title: 'Octop',
         debugShowCheckedModeBanner: false,
+        color: theme.extension<OctopColors>()?.bgPage,
         theme: theme,
         darkTheme: theme,
         themeMode: dark ? ThemeMode.dark : ThemeMode.light,

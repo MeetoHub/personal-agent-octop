@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/octop_api.dart';
 import '../../core/model/api_parse.dart';
+import '../../core/model/models.dart';
 import '../../core/theme/octop_theme.dart';
 import '../../state/session_controller.dart';
 import '../../state/workspace_controller.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glass.dart';
+import '../../widgets/icons/octop_icons.dart';
 
 class MemoryScreen extends ConsumerStatefulWidget {
   const MemoryScreen({super.key});
@@ -159,72 +161,37 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
               ),
             ],
             const SizedBox(height: 16),
-            SectionHeader(
-              title: '知识库',
-              trailing: '${workspace.library.length} 个',
+            const SizedBox(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '知识库',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${workspace.library.length} 个库',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: c.brand,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             if (workspace.library.isEmpty)
               const EmptyHint(text: '还没有知识库。')
             else
-              for (final item in workspace.library)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: OctopCard(
-                    onTap: () => context.push('/knowledge/${item.id}'),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: c.brand.withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            Icons.folder_outlined,
-                            size: 19,
-                            color: c.brand,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                item.snippet.isEmpty
-                                    ? item.kind.label
-                                    : item.snippet,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: c.textTertiary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          '›',
-                          style: TextStyle(fontSize: 18, color: c.textTertiary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              _KnowledgeGrid(
+                items: workspace.library,
+                onOpen: (item) => context.push('/knowledge/${item.id}'),
+              ),
           ],
         ],
       ),
@@ -475,5 +442,139 @@ class _Notice extends StatelessWidget {
         style: TextStyle(fontSize: 12, color: c.textSecondary),
       ),
     );
+  }
+}
+
+
+class _KnowledgeGrid extends StatelessWidget {
+  const _KnowledgeGrid({required this.items, required this.onOpen});
+
+  final List<LibraryItem> items;
+  final ValueChanged<LibraryItem> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final left = <Widget>[];
+    final right = <Widget>[];
+    for (var i = 0; i < items.length; i++) {
+      final card = Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: _KnowledgeFolderCard(
+          item: items[i],
+          index: i,
+          onTap: () => onOpen(items[i]),
+        ),
+      );
+      (i.isEven ? left : right).add(card);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Column(children: left)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(children: right)),
+      ],
+    );
+  }
+}
+
+class _KnowledgeFolderCard extends StatelessWidget {
+  const _KnowledgeFolderCard({
+    required this.item,
+    required this.index,
+    required this.onTap,
+  });
+
+  final LibraryItem item;
+  final int index;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.octop;
+    final tint = folderTint(index);
+    final desc = item.snippet.trim();
+    return Pressable(
+      scaleDown: 0.985,
+      onTap: onTap,
+      child: Glass(
+        borderRadius: BorderRadius.circular(26),
+        tint: tint,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: c.isDark ? 0.20 : 0.14),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: Colors.white.withValues(
+                          alpha: c.isDark ? 0.10 : 0.55,
+                        ),
+                      ),
+                    ),
+                    child: Center(
+                      child: OctopIcon('folder', size: 26, color: tint),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      item.title.isEmpty ? '未命名知识库' : item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        height: 21 / 16,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (desc.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  desc,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 18 / 12,
+                    color: c.textTertiary,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Spacer(),
+                  Text(
+                    _updatedLabel(item.updatedAtMillis),
+                    style: TextStyle(fontSize: 9, color: c.textTertiary),
+                  ),
+                  const SizedBox(width: 4),
+                  OctopIcon('arrow-up-right', size: 14, color: tint),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _updatedLabel(int raw) {
+    if (raw <= 0) return '知识库';
+    final millis = raw > 1000000000000 ? raw : raw * 1000;
+    final dt = DateTime.fromMillisecondsSinceEpoch(millis);
+    return '${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} 更新';
   }
 }

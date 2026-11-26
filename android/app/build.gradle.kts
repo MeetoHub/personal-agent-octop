@@ -40,6 +40,13 @@ android {
         }
     }
 
+    // AGP 9 的 lint 在 JDK 17 上会调用 Java 21 的 List.removeLast() 崩溃；
+    // release 不靠 lint 阻断，单独用 analyze/test 把关。
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     packaging {
         resources {
             excludes += setOf(

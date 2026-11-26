@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -963,6 +964,7 @@ class _MessageView extends StatelessWidget {
                 thinkingMs: message.thinkingMs,
                 tools: message.tools,
                 streaming: streaming,
+                startedAt: message.atMillis,
               ),
               const SizedBox(height: 6),
             ],
@@ -1123,129 +1125,488 @@ class _ProcessTraceCard extends StatefulWidget {
     required this.thinkingMs,
     required this.tools,
     required this.streaming,
+    required this.startedAt,
   });
 
   final String? thinking;
   final int? thinkingMs;
   final List<ToolCall> tools;
   final bool streaming;
+  final int startedAt;
 
   @override
   State<_ProcessTraceCard> createState() => _ProcessTraceCardState();
 }
 
-class _ProcessTraceCardState extends State<_ProcessTraceCard> {
+class _ProcessTraceCardState extends State<_ProcessTraceCard>
+    with TickerProviderStateMixin {
+  late final AnimationController _phase = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  )..repeat();
+  late final AnimationController _travel = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  )..repeat();
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  )..repeat(reverse: true);
+  Timer? _timer;
   bool _expanded = true;
+  bool _userToggled = false;
+  int _elapsed = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = widget.streaming;
+    _startTimer();
+  }
 
   @override
   void didUpdateWidget(covariant _ProcessTraceCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.streaming && !oldWidget.streaming) _expanded = true;
+    if (!_userToggled) _expanded = widget.streaming;
+    if (widget.streaming != oldWidget.streaming) _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    if (!widget.streaming) return;
+    _tick();
+    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _tick());
+  }
+
+  void _tick() {
+    if (!mounted || !widget.streaming) return;
+    final start = widget.startedAt;
+    if (start <= 0) return;
+    final value = (DateTime.now().millisecondsSinceEpoch - start) ~/ 1000;
+    if (value != _elapsed) {
+      setState(() => _elapsed = value < 0 ? 0 : value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _phase.dispose();
+    _travel.dispose();
+    _pulse.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.octop;
-    final hasThinking = (widget.thinking ?? '').trim().isNotEmpty;
     final running = widget.tools.where((t) => t.running).length;
-    final title = running > 0
-        ? '正在使用 ${widget.tools.firstWhere((t) => t.running).name}'
-        : hasThinking
-            ? (widget.streaming
-                ? '思考中…'
-                : '思考了 ${((widget.thinkingMs ?? 0) / 1000).toStringAsFixed(1)}s')
-            : '执行了 ${widget.tools.length} 步';
-    return Glass(
-      borderRadius: BorderRadius.circular(18),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Pressable(
-              scaleDown: 0.99,
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: Row(
+    final hasThinking = (widget.thinking ?? '').trim().isNotEmpty;
+    final timed = widget.tools
+        .where((t) => t.startedAt > 0)
+        .toList(growable: false);
+    var toolSpanMs = 0;
+    if (timed.isNotEmpty) {
+      final ends = timed
+          .map((t) => t.finishedAt)
+          .whereType<int>()
+          .toList(growable: false);
+      final end = ends.isEmpty
+          ? DateTime.now().millisecondsSinceEpoch
+          : ends.reduce((a, b) => a > b ? a : b);
+      final start = timed.map((t) => t.startedAt).reduce(
+            (a, b) => a < b ? a : b,
+          );
+      toolSpanMs = (end - start).clamp(0, 1 << 62);
+    }
+    final accent = running > 0
+        ? c.warningText
+        : widget.streaming
+            ? c.brand
+            : c.success;
+    final summary = _summary(hasThinking, running, toolSpanMs);
+    return Pressable(
+      scaleDown: 0.995,
+      onTap: () {
+        _userToggled = true;
+        setState(() => _expanded = !_expanded);
+      },
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                c.bgElevated.withValues(alpha: 0.72),
+                c.bgTertiary.withValues(alpha: 0.36),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: c.borderSecondary.withValues(alpha: 0.52),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  if (running > 0)
-                    const _DotLoader()
-                  else
-                    Icon(
-                      Icons.check_circle_outline,
-                      size: 15,
-                      color: c.success,
-                    ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: c.textSecondary),
+                  AnimatedBuilder(
+                    animation: _phase,
+                    builder: (context, _) => CustomPaint(
+                      size: const Size.square(22),
+                      painter: _LatticePainter(
+                        phase: _phase.value * math.pi * 2,
+                        active: widget.streaming,
+                        tint: accent,
+                      ),
                     ),
                   ),
-                  Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 16,
-                    color: c.textTertiary,
+                  const SizedBox(width: 9),
+                  Text(
+                    summary,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (widget.streaming) ...[
+                    Text(
+                      '${(_elapsed ~/ 60).toString().padLeft(2, '0')}:${(_elapsed % 60).toString().padLeft(2, '0')}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontFamily: 'monospace',
+                        color: c.textTertiary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 220),
+                    child: Text(
+                      '⌄',
+                      style: TextStyle(fontSize: 13, color: c.textTertiary),
+                    ),
                   ),
                 ],
               ),
-            ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOut,
-              child: _expanded
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              if (_expanded) ...[
+                const SizedBox(height: 10),
+                Stack(
+                  children: [
+                    Positioned.fill(
+                      child: AnimatedBuilder(
+                        animation: _travel,
+                        builder: (context, _) => CustomPaint(
+                          painter: _TraceLinePainter(
+                            color: widget.streaming
+                                ? c.brand
+                                : c.borderSecondary,
+                            travel: _travel.value,
+                            staticLine: !widget.streaming,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Column(
                       children: [
-                        if (hasThinking) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            widget.thinking!,
-                            maxLines: 8,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 18 / 12,
-                              color: c.textTertiary,
-                            ),
+                        if (hasThinking)
+                          _ThoughtStep(
+                            title: widget.streaming && running == 0
+                                ? '思考中'
+                                : widget.thinkingMs != null
+                                    ? '思考 ${(widget.thinkingMs! / 1000).toStringAsFixed(1)}s'
+                                    : '思考',
+                            subtitle: widget.streaming && running == 0
+                                ? '正在推理…'
+                                : null,
+                            node: widget.streaming && running == 0
+                                ? c.brand
+                                : c.success,
+                            active: widget.streaming && running == 0,
+                            detail: widget.thinking ?? '',
+                            showDetail: widget.streaming,
+                            pulse: _pulse,
                           ),
-                        ],
-                        for (final tool in widget.tools) ...[
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: tool.running
-                                      ? c.warningText
-                                      : c.success,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 7),
-                              Expanded(
-                                child: Text(
-                                  tool.display?.isNotEmpty == true
-                                      ? tool.display!
-                                      : tool.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: c.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
+                        for (final call in widget.tools)
+                          _ThoughtStep(
+                            title: call.display?.isNotEmpty == true
+                                ? call.display!
+                                : call.name,
+                            subtitle: call.running
+                                ? '运行中'
+                                : call.failed
+                                    ? '失败'
+                                    : call.finishedAt != null &&
+                                            call.startedAt > 0
+                                        ? '${((call.finishedAt! - call.startedAt).clamp(0, 1 << 62) / 1000).toStringAsFixed(1)}s'
+                                        : '完成',
+                            node: call.running
+                                ? c.warningText
+                                : call.failed
+                                    ? c.danger
+                                    : c.success,
+                            active: call.running,
+                            detail: call.detail ?? '',
+                            showDetail: false,
+                            pulse: _pulse,
                           ),
-                        ],
                       ],
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _summary(bool hasThinking, int running, int toolSpanMs) {
+    if (widget.streaming && running > 0) {
+      return '正在执行 ${widget.tools.length} 步';
+    }
+    if (widget.streaming && hasThinking) return '思考中';
+    if (widget.streaming) return '准备中…';
+    final parts = <String>[];
+    if (hasThinking) {
+      parts.add(
+        widget.thinkingMs != null
+            ? '思考 ${(widget.thinkingMs! / 1000).toStringAsFixed(1)}s'
+            : '思考',
+      );
+    }
+    if (widget.tools.isNotEmpty) parts.add('${widget.tools.length} 步工具');
+    if (toolSpanMs > 0) {
+      parts.add('用时 ${(toolSpanMs / 1000).toStringAsFixed(1)}s');
+    }
+    return parts.isEmpty ? '过程' : parts.join(' · ');
+  }
+}
+
+class _LatticePainter extends CustomPainter {
+  _LatticePainter({
+    required this.phase,
+    required this.active,
+    required this.tint,
+  });
+
+  final double phase;
+  final bool active;
+  final Color tint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final gap = size.shortestSide * 0.14;
+    final cell = (size.shortestSide - gap * 3) / 4;
+    for (var r = 0; r < 4; r++) {
+      for (var col = 0; col < 4; col++) {
+        final wave = active
+            ? math.pow((math.sin(phase - (r + col) * 0.52) + 1) / 2, 1.8)
+                .toDouble()
+            : 0.14;
+        final alpha = (0.10 + 0.90 * wave).clamp(0.0, 1.0);
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(col * (cell + gap), r * (cell + gap), cell, cell),
+          Radius.circular(cell * 0.30),
+        );
+        canvas.drawRRect(
+          rect,
+          Paint()..color = tint.withValues(alpha: alpha),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LatticePainter old) =>
+      old.phase != phase || old.active != active || old.tint != tint;
+}
+
+class _TraceLinePainter extends CustomPainter {
+  _TraceLinePainter({
+    required this.color,
+    required this.travel,
+    this.staticLine = false,
+  });
+
+  final Color color;
+  final double travel;
+  final bool staticLine;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const x = 9.0;
+    const top = 7.0;
+    final bottom = size.height - 7.0;
+    if (bottom <= top) return;
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: staticLine
+            ? [
+                Colors.transparent,
+                color.withValues(alpha: 0.75),
+                color.withValues(alpha: 0.35),
+                Colors.transparent,
+              ]
+            : [
+                Colors.transparent,
+                color.withValues(alpha: 0.55),
+                color.withValues(alpha: 0.30),
+                Colors.transparent,
+              ],
+      ).createShader(Rect.fromLTWH(0, top, 1, bottom - top))
+      ..strokeWidth = 1;
+    canvas.drawLine(const Offset(x, top), Offset(x, bottom), paint);
+    if (!staticLine) {
+      final y = top + (bottom - top) * travel;
+      canvas.drawCircle(
+        Offset(x, y),
+        7,
+        Paint()..color = color.withValues(alpha: 0.12),
+      );
+      canvas.drawCircle(
+        Offset(x, y),
+        1.8,
+        Paint()..color = color.withValues(alpha: 0.85),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TraceLinePainter old) =>
+      old.travel != travel ||
+      old.color != color ||
+      old.staticLine != staticLine;
+}
+
+class _ThoughtStep extends StatefulWidget {
+  const _ThoughtStep({
+    required this.title,
+    required this.subtitle,
+    required this.node,
+    required this.active,
+    required this.detail,
+    required this.showDetail,
+    required this.pulse,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Color node;
+  final bool active;
+  final String detail;
+  final bool showDetail;
+  final Animation<double> pulse;
+
+  @override
+  State<_ThoughtStep> createState() => _ThoughtStepState();
+}
+
+class _ThoughtStepState extends State<_ThoughtStep> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.octop;
+    final hasDetail = widget.detail.trim().isNotEmpty;
+    return Pressable(
+      enabled: hasDetail,
+      scaleDown: 0.995,
+      onTap: () => setState(() => _open = !_open),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 18,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Center(
+                  child: _NodeDot(
+                    color: widget.node,
+                    active: widget.active,
+                    pulse: widget.pulse,
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (widget.subtitle != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          widget.subtitle!,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: c.textTertiary,
+                          ),
+                        ),
+                      ],
+                      if (hasDetail) ...[
+                        const SizedBox(width: 5),
+                        Text(
+                          _open ? '⌃' : '⌄',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: c.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (_open && hasDetail)
+                    Text(
+                      widget.detail,
+                      maxLines: 10,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 16 / 11,
+                        color: c.textTertiary,
+                      ),
                     )
-                  : const SizedBox(width: double.infinity),
+                  else if (widget.showDetail && hasDetail)
+                    Text(
+                      widget.detail.length > 90
+                          ? widget.detail.substring(widget.detail.length - 90)
+                          : widget.detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        height: 15 / 10.5,
+                        color: c.textTertiary.withValues(alpha: 0.82),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -1254,54 +1615,49 @@ class _ProcessTraceCardState extends State<_ProcessTraceCard> {
   }
 }
 
-class _DotLoader extends StatefulWidget {
-  const _DotLoader();
+class _NodeDot extends StatelessWidget {
+  const _NodeDot({
+    required this.color,
+    required this.active,
+    required this.pulse,
+  });
 
-  @override
-  State<_DotLoader> createState() => _DotLoaderState();
-}
-
-class _DotLoaderState extends State<_DotLoader>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final Color color;
+  final bool active;
+  final Animation<double> pulse;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.octop;
-    return SizedBox(
-      width: 16,
-      height: 16,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          return GridView.count(
-            crossAxisCount: 4,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            mainAxisSpacing: 1,
-            crossAxisSpacing: 1,
-            children: List.generate(16, (i) {
-              final phase = (_controller.value + i / 16) % 1;
-              final alpha = 0.25 + 0.75 * (1 - (phase - 0.5).abs() * 2);
-              return Container(
-                decoration: BoxDecoration(
-                  color: c.brand.withValues(alpha: alpha),
-                  borderRadius: BorderRadius.circular(1),
-                ),
-              );
-            }),
-          );
-        },
-      ),
+    if (!active) {
+      return Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      );
+    }
+    return AnimatedBuilder(
+      animation: pulse,
+      builder: (context, _) {
+        final alpha = 0.55 + 0.45 * pulse.value;
+        return Container(
+          width: 15,
+          height: 15,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.13),
+            shape: BoxShape.circle,
+          ),
+          child: Center(
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: alpha),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
