@@ -61,6 +61,18 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
     final config = data?['config'] is Map
         ? Map<String, dynamic>.from(data!['config'] as Map)
         : null;
+    final db = config?['database'] is Map
+        ? Map<String, dynamic>.from(config!['database'] as Map)
+        : null;
+    final tls = config?['tls'] is Map
+        ? Map<String, dynamic>.from(config!['tls'] as Map)
+        : null;
+    final overrides = data?['overrides'] is List
+        ? (data!['overrides'] as List)
+              .map((e) => '$e')
+              .where((e) => e.trim().isNotEmpty)
+              .toList(growable: false)
+        : const <String>[];
     final valid = data?['valid'] == true;
     return SubPage(
       title: '应用设置',
@@ -200,112 +212,115 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
             ],
           ),
           if (config == null)
-            const EmptyHint(
-              text: '服务端没解析出配置结构，可能是文件被手工改坏了。原始内容在网页端可见。',
-            )
+            const EmptyHint(text: '服务端没解析出配置结构，可能是文件被手工改坏了。原始内容在网页端可见。')
           else ...[
             const SectionTitle(text: '网络'),
-            KvCard(children: _rows(config, const [
-              'bind_host',
-              'port',
-              'enable_dashboard',
-              'enable_api_docs',
-            ], c)),
+            KvCard(
+              children: [
+                KvRow(label: '监听地址', value: '${config['bind_host'] ?? ''}'),
+                KvRow(label: '端口', value: '${_intOf(config['port'])}'),
+                KvRow(
+                  label: '仪表盘',
+                  value: config['enable_dashboard'] == true ? '开启' : '关闭',
+                ),
+                KvRow(
+                  label: 'API 文档',
+                  value: config['enable_api_docs'] == true ? '开启' : '关闭',
+                ),
+              ],
+            ),
             const SectionTitle(text: '登录与令牌'),
-            KvCard(children: _rows(config, const [
-              'access_token_ttl_seconds',
-              'login_max_attempts',
-              'session_ttl_seconds',
-              'require_auth',
-            ], c)),
-            const SectionTitle(text: '运行'),
-            KvCard(children: _rows(config, const [
-              'data_dir',
-              'workspace_dir',
-              'log_level',
-              'timezone',
-              'language',
-            ], c)),
-            const SectionTitle(text: '其他'),
-            KvCard(children: _rows(config, const [], c, exclude: const {
-              'bind_host',
-              'port',
-              'enable_dashboard',
-              'enable_api_docs',
-              'access_token_ttl_seconds',
-              'login_max_attempts',
-              'session_ttl_seconds',
-              'require_auth',
-              'data_dir',
-              'workspace_dir',
-              'log_level',
-              'timezone',
-              'language',
-            })),
+            KvCard(
+              children: [
+                KvRow(
+                  label: '令牌有效期',
+                  value: _ttlOf(config['access_token_ttl_seconds']),
+                ),
+                KvRow(
+                  label: '登录失败上限',
+                  value: '${_intOf(config['login_max_attempts'])} 次',
+                ),
+                KvRow(
+                  label: '锁定时长',
+                  value: '${_intOf(config['login_lockout_seconds']) ~/ 60} 分钟',
+                ),
+                KvRow(
+                  label: '需安装口令',
+                  value: config['require_setup_password'] == true ? '是' : '否',
+                ),
+                KvRow(
+                  label: '时区',
+                  value: '${config['default_timezone'] ?? ''}',
+                ),
+              ],
+            ),
+            const SectionTitle(text: '存储与日志'),
+            KvCard(
+              children: [
+                KvRow(label: '数据库', value: _strOf(db, 'driver')),
+                KvRow(label: '数据文件', value: _strOf(db, 'sqlite_path')),
+                KvRow(label: '日志级别', value: '${config['log_level'] ?? ''}'),
+                KvRow(
+                  label: '上传上限',
+                  value: '${_intOf(config['max_upload_mb'])} MB',
+                ),
+              ],
+            ),
+            const SectionTitle(text: '证书'),
+            KvCard(
+              children: [
+                KvRow(
+                  label: 'TLS',
+                  value: tls?['enabled'] == true ? '开启' : '关闭',
+                ),
+                KvRow(label: '模式', value: _strOf(tls, 'mode')),
+                KvRow(label: '域名', value: _domainsOf(tls)),
+              ],
+            ),
+            if (overrides.isNotEmpty) ...[
+              const SectionTitle(text: '环境变量覆盖'),
+              KvCard(
+                children: [
+                  Text(
+                    '以下环境变量会覆盖配置文件里的同名项：',
+                    style: TextStyle(fontSize: 11, color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final item in overrides)
+                    Text(
+                      item,
+                      style: TextStyle(fontSize: 11, color: c.textPrimary),
+                    ),
+                ],
+              ),
+            ],
+            if (data['restart_available'] == true)
+              const HintCard(text: '这个部署支持重启本体。改完配置后请在网页端重启，手机端不发重启请求。'),
           ],
         ],
       ],
     );
   }
 
-  List<Widget> _rows(
-    Map<String, dynamic> config,
-    List<String> keys,
-    OctopColors c, {
-    Set<String>? exclude,
-  }) {
-    final entries = keys.isNotEmpty
-        ? [for (final k in keys) if (config.containsKey(k)) MapEntry(k, config[k])]
-        : [
-            for (final e in config.entries)
-              if (!(exclude?.contains(e.key) ?? false)) e,
-          ];
-    if (entries.isEmpty) {
-      return [
-        Text(
-          '—',
-          style: TextStyle(fontSize: 12, color: c.textTertiary),
-        ),
-      ];
-    }
-    return [
-      for (final e in entries)
-        KvRow(label: _label(e.key), value: _value(e.value)),
-    ];
+  int _intOf(Object? value) => value is num ? value.toInt() : 0;
+
+  String _ttlOf(Object? value) {
+    final seconds = _intOf(value);
+    return seconds > 0 ? '${seconds ~/ 3600} 小时' : '—';
   }
 
-  String _label(String key) {
-    return switch (key) {
-      'bind_host' => '监听地址',
-      'port' => '端口',
-      'enable_dashboard' => '仪表盘',
-      'enable_api_docs' => 'API 文档',
-      'access_token_ttl_seconds' => '令牌有效期',
-      'login_max_attempts' => '登录失败上限',
-      'session_ttl_seconds' => '会话有效期',
-      'require_auth' => '强制登录',
-      'data_dir' => '数据目录',
-      'workspace_dir' => '工作区目录',
-      'log_level' => '日志级别',
-      'timezone' => '时区',
-      'language' => '语言',
-      _ => key,
-    };
+  String _strOf(Map<String, dynamic>? section, String key) {
+    if (section == null) return '';
+    return '${section[key] ?? ''}';
   }
 
-  String _value(Object? value) {
-    if (value == null) return '—';
-    if (value is bool) return value ? '开启' : '关闭';
-    if (value is num) {
-      if (value is int && value > 3600 && value % 3600 == 0) {
-        return '${value ~/ 3600} 小时';
-      }
-      return '$value';
-    }
-    if (value is String) return value;
-    if (value is List) return value.join('、');
-    if (value is Map) return jsonEncode(value);
-    return '$value';
+  String _domainsOf(Map<String, dynamic>? tls) {
+    final domains = tls?['domains'];
+    if (domains is! List) return '';
+    return domains
+        .map((e) => '$e')
+        .where((e) => e.trim().isNotEmpty)
+        .join(', ');
   }
 
   Future<void> _pickMode(ThemeController theme) async {
@@ -329,10 +344,7 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
                     color: theme.mode == mode ? c.brand : c.textTertiary,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    mode.labelZh,
-                    style: TextStyle(color: c.textPrimary),
-                  ),
+                  Text(mode.labelZh, style: TextStyle(color: c.textPrimary)),
                 ],
               ),
             ),
@@ -364,10 +376,7 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    palette.labelZh,
-                    style: TextStyle(color: c.textPrimary),
-                  ),
+                  Text(palette.labelZh, style: TextStyle(color: c.textPrimary)),
                   const Spacer(),
                   if (theme.palette == palette)
                     Icon(Icons.check, size: 16, color: c.brand),

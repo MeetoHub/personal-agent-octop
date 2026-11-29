@@ -74,6 +74,8 @@ class AgendaController extends Notifier<AgendaState> {
           .map((e) => e.id == item.id ? e.copyWith(done: next) : e)
           .toList(growable: false),
     );
+    // 完成/取消完成后要重排本地闹钟，否则已完成的事还会响
+    await NativeAgenda.sync(state.items);
     final ok = await _repo.setAgendaDone(item.id, next);
     if (!ok) {
       // 失败回滚，别让界面显示成功
@@ -82,6 +84,7 @@ class AgendaController extends Notifier<AgendaState> {
             .map((e) => e.id == item.id ? e.copyWith(done: item.done) : e)
             .toList(growable: false),
       );
+      await NativeAgenda.sync(state.items);
     }
   }
 

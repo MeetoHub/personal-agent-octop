@@ -75,8 +75,25 @@ object StepCounter {
             )
         }
 
-        val counter = readCounter(ctx)?.toLong() ?: return@withLock null
+        val counterRaw = readCounter(ctx)?.toLong()
         val now = System.currentTimeMillis()
+        if (counterRaw == null) {
+            // 计步器只在「步数变化」时上报；站着不动时 2.5 秒可能收不到事件。
+            // 同一天已经有基线时，用上一次读数给出近似值，别直接返回空。
+            val lastDay = prefs.getString(KEY_DAY, null)
+            val lastStart = prefs.getLong(KEY_DAY_START, -1L)
+            val lastCounter = prefs.getLong(KEY_LAST_COUNTER, -1L)
+            val lastAt = prefs.getLong(KEY_LAST_AT, 0L)
+            if (lastDay == today.toString() && lastStart >= 0 && lastCounter >= lastStart) {
+                return@withLock Today(
+                    (lastCounter - lastStart).coerceAtLeast(0L),
+                    lastAt,
+                    "sensor_estimate"
+                )
+            }
+            return@withLock null
+        }
+        val counter = counterRaw
         val last = prefs.getLong(KEY_LAST_COUNTER, -1L)
         val lastAt = prefs.getLong(KEY_LAST_AT, 0L)
         var day = prefs.getString(KEY_DAY, null)

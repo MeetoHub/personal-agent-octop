@@ -1,42 +1,76 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/model/models.dart';
 import '../../core/platform/haptics.dart';
 import '../../core/theme/octop_theme.dart';
 import '../../core/theme/octop_tokens.dart';
+import '../../state/app_events.dart';
+import '../../state/composer_overlay.dart';
+import '../../state/workspace_controller.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/icons/octop_icons.dart';
 import '../browser/browser_overlay.dart';
 import '../phone/phone_pip_host.dart';
 
-class MainShell extends StatelessWidget {
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  @override
   Widget build(BuildContext context) {
     final imeShown = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Stack(
-        children: [
-          navigationShell,
-          if (navigationShell.currentIndex == 0) const PhonePipHost(),
-          const BrowserOverlay(),
-        ],
+    final composerOverlay = ref.watch(composerOverlayProvider);
+    final shell = widget.navigationShell;
+    ref.listen(appEventsProvider, (previous, next) {
+      if (!next.hasShare) return;
+      // 分享进来先回对话页，否则内容会落在一个看不见的输入框里
+      context.go('/threads');
+    });
+    final pending = ref.watch(
+      workspaceProvider.select(
+        (w) => w.threads
+            .where((t) => t.status == TaskStatus.waitingApproval)
+            .length,
       ),
-      bottomNavigationBar: imeShown
-          ? const SizedBox.shrink()
-          : _BottomBar(
-              currentIndex: navigationShell.currentIndex,
-              pending: 0,
-              onSelect: (index) {
-                if (index == navigationShell.currentIndex) return;
-                tabHaptic();
-                navigationShell.goBranch(index, initialLocation: false);
-              },
-            ),
+    );
+    return PopScope(
+      canPop: shell.currentIndex == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (shell.currentIndex != 0) {
+          tabHaptic();
+          shell.goBranch(0);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          children: [
+            shell,
+            if (shell.currentIndex == 0) const PhonePipHost(),
+            const BrowserOverlay(),
+          ],
+        ),
+        bottomNavigationBar: imeShown || composerOverlay
+            ? const SizedBox.shrink()
+            : _BottomBar(
+                currentIndex: shell.currentIndex,
+                pending: pending,
+                onSelect: (index) {
+                  if (index == shell.currentIndex) return;
+                  tabHaptic();
+                  shell.goBranch(index, initialLocation: false);
+                },
+              ),
+      ),
     );
   }
 }
@@ -103,8 +137,7 @@ class _BottomBar extends StatelessWidget {
                                 ]
                               : [
                                   Colors.white.withValues(alpha: 0.94),
-                                  c.sidebarItemActiveBg
-                                      .withValues(alpha: 0.58),
+                                  c.sidebarItemActiveBg.withValues(alpha: 0.58),
                                 ],
                         ),
                         border: Border.all(

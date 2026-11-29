@@ -1,12 +1,16 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/octop_api.dart';
 import '../../core/api/octop_client.dart';
 import '../../core/model/api_parse.dart';
+import '../../core/model/models.dart';
 import '../../core/theme/octop_theme.dart';
 import '../../core/theme/octop_tokens.dart';
 import '../../state/session_controller.dart';
+import '../../state/workspace_controller.dart';
 import '../../widgets/common.dart';
 import '../settings/settings_common.dart';
 
@@ -25,6 +29,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
   TicketItem? _ticket;
   List<TicketEventItem> _events = const [];
   List<TicketAssignmentItem> _assignments = const [];
+  int _artifactCount = 0;
   bool _loading = true;
   String? _error;
   bool _busy = false;
@@ -53,6 +58,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
     final ticket = await _api.getTicket(widget.ticketId);
     final events = await _api.ticketEvents(widget.ticketId);
     final assignments = await _api.ticketAssignments(widget.ticketId);
+    final artifacts = await _api.ticketArtifacts(widget.ticketId);
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -64,6 +70,10 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
       _events = events.ok ? ApiParse.ticketEvents(events.body) : const [];
       _assignments =
           assignments.ok ? ApiParse.ticketAssignments(assignments.body) : const [];
+      // 产物接口失败时保留旧计数，和原生一致。
+      if (artifacts.ok) {
+        _artifactCount = _artifactCountOf(artifacts.body);
+      }
     });
   }
 
@@ -83,9 +93,16 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
   Widget build(BuildContext context) {
     final c = context.octop;
     final t = _ticket;
+    final experts = ref.watch(workspaceProvider.select((s) => s.experts));
+    final assigneeId = t?.assigneeId ??
+        (_assignments.isNotEmpty
+            ? _assignments.last.executorAgentId
+            : null);
+    final executor = _executorLabel(experts, assigneeId);
+    final ended = t != null && (t.endedReason != null || t.endedAt != null);
     return SubPage(
-      title: '工单',
-      subtitle: t?.title ?? widget.ticketId,
+      title: t?.title ?? '任务详情',
+      subtitle: _shortId(widget.ticketId),
       onBack: () => Navigator.of(context).maybePop(),
       onReload: _load,
       children: [
@@ -99,21 +116,15 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
               children: [
                 Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        t.title,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                        ),
-                      ),
+                    const Expanded(child: SectionHeader(title: '目标')),
+                    Tag(
+                      text: _ticketStageLabel(t),
+                      color: _ticketStageColor(c, t),
                     ),
-                    Tag(text: t.stage, color: _stageColor(c, t.stage)),
                   ],
                 ),
                 if (t.goal.trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Text(
                     t.goal,
                     style: TextStyle(
@@ -123,46 +134,43 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
                     ),
                   ),
                 ],
-                if (t.latestReport?.trim().isNotEmpty == true) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: c.bgSecondary,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      t.latestReport!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 19 / 12,
-                        color: c.textSecondary,
-                      ),
-                    ),
+                if (t.latestReport != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '最近报告：${t.latestReport}',
+                    style: TextStyle(fontSize: 12, color: c.textTertiary),
+                  ),
+                ],
+                if (executor != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '执行者：$executor',
+                    style: TextStyle(fontSize: 12, color: c.textTertiary),
                   ),
                 ],
               ],
             ),
           ),
-          if (t.stage.startsWith('person/')) ...[
+          if (t.openAttention) ...[
             OctopCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const SectionHeader(title: '需要你回答'),
+                  const SizedBox(height: 6),
                   Text(
-                    '需要你回答',
+                    t.attentionReason ?? '它在等你确认一件事',
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      height: 20 / 13,
                       color: c.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   _ticketField(
                     controller: _answer,
                     hint: '写下你的回答…',
-                    maxLines: 3,
+                    maxLines: 2,
                   ),
                   const SizedBox(height: 10),
                   PillButton(
@@ -191,14 +199,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '等你审阅',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: c.textPrimary,
-                    ),
-                  ),
+                  const SectionHeader(title: '等你审阅'),
                   const SizedBox(height: 6),
                   Text(
                     '结果已经准备好。通过，或者告诉它要改什么。',
@@ -233,7 +234,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
                     _ticketField(
                       controller: _change,
                       hint: '哪里要改？',
-                      maxLines: 3,
+                      maxLines: 2,
                     ),
                     const SizedBox(height: 8),
                     PillButton(
@@ -329,50 +330,38 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
               ],
             ),
           ),
-          if (_assignments.isNotEmpty)
-            OctopCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '执行者',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  for (final a in _assignments)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        '${a.executorAgentId} · ${a.status}',
-                        style: TextStyle(fontSize: 12, color: c.textSecondary),
-                      ),
-                    ),
-                ],
-              ),
+          OctopCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionHeader(title: '产物'),
+                const SizedBox(height: 6),
+                Text(
+                  _artifactCount == 0 ? '暂无产物' : '共 $_artifactCount 个产物',
+                  style: TextStyle(fontSize: 12, color: c.textTertiary),
+                ),
+              ],
             ),
+          ),
           Row(
             children: [
-              PillButton(
-                text: '停止',
-                filled: false,
-                onTap: _busy
-                    ? null
-                    : () =>
-                        _act(() => _api.ticketStop(widget.ticketId)),
-              ),
-              const SizedBox(width: 8),
-              PillButton(
-                text: '恢复',
-                filled: false,
-                onTap: _busy
-                    ? null
-                    : () =>
-                        _act(() => _api.ticketResume(widget.ticketId)),
-              ),
+              if (ended)
+                PillButton(
+                  text: _busy ? '恢复中…' : '恢复',
+                  filled: true,
+                  onTap: _busy
+                      ? null
+                      : () =>
+                          _act(() => _api.ticketResume(widget.ticketId)),
+                )
+              else
+                PillButton(
+                  text: _busy ? '停止中…' : '停止',
+                  filled: false,
+                  onTap: _busy
+                      ? null
+                      : () => _act(() => _api.ticketStop(widget.ticketId)),
+                ),
             ],
           ),
         ],
@@ -380,12 +369,65 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
     );
   }
 
-  Color _stageColor(OctopColors c, String stage) {
-    if (stage.startsWith('person/')) return c.warningText;
-    if (stage.contains('done') || stage.contains('closed')) return c.success;
-    if (stage.contains('fail')) return c.danger;
-    return c.brand;
+  String _ticketStageLabel(TicketItem ticket) =>
+      _endedLabel(ticket.endedReason) ?? _stageLabel(ticket.stage);
+
+  String? _endedLabel(String? reason) => switch (reason) {
+        'completed' => '已完成',
+        'stopped' => '已停止',
+        'failed' => '已失败',
+        _ => null,
+      };
+
+  String _stageLabel(String stage) => switch (stage) {
+        'working/queued' => '排队中',
+        'working' => '进行中',
+        'idle' => '等待触发',
+        'person/answer' => '等你回答',
+        'person/review' => '等你审阅',
+        'person/blocked' => '卡住了',
+        'person/delivery' => '投递失败',
+        _ => stage.trim().isEmpty ? '未知' : stage,
+      };
+
+  Color _ticketStageColor(OctopColors c, TicketItem ticket) {
+    if (ticket.endedReason == 'completed') return c.success;
+    if (ticket.endedReason != null) return c.textTertiary;
+    if (ticket.stage.startsWith('person/delivery')) return c.danger;
+    if (ticket.stage.startsWith('person/')) return c.warningText;
+    if (ticket.stage == 'working') return c.success;
+    return c.textTertiary;
   }
+
+  String? _executorLabel(List<Expert> experts, String? id) {
+    final raw = (id ?? '').trim();
+    if (raw.isEmpty) return null;
+    Expert? agent;
+    for (final e in experts) {
+      if (e.id == raw) {
+        agent = e;
+        break;
+      }
+    }
+    if (agent == null) return raw;
+    final domain = domainLabel(agent.domain);
+    return domain != null ? '${agent.name} · $domain' : agent.name;
+  }
+
+  int _artifactCountOf(String body) {
+    try {
+      final root = jsonDecode(body);
+      if (root is Map) {
+        final items = root['items'];
+        if (items is List) return items.length;
+      }
+    } catch (_) {
+      // 解析失败按 0 处理，和原生 getOrDefault(0) 一致。
+    }
+    return 0;
+  }
+
+  String _shortId(String id) => id.length <= 18 ? id : id.substring(0, 18);
 
   String _time(int at) {
     if (at <= 0) return '—';

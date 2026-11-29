@@ -123,15 +123,16 @@ class Glass extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.octop;
     final dark = c.isDark;
+    // 浅色玻璃往上提白：参考飞牛相册那种奶白磨砂，而不是灰玻璃
     final top = dark
-        ? Colors.white.withValues(alpha: 0.11)
-        : Colors.white.withValues(alpha: 0.66);
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.white.withValues(alpha: 0.86);
     final bottom = dark
-        ? Colors.white.withValues(alpha: 0.045)
-        : Colors.white.withValues(alpha: 0.36);
+        ? Colors.white.withValues(alpha: 0.05)
+        : Colors.white.withValues(alpha: 0.68);
     final border = dark
-        ? Colors.white.withValues(alpha: 0.13)
-        : Colors.white.withValues(alpha: 0.72);
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.90);
 
     Widget content = DecoratedBox(
       decoration: BoxDecoration(
@@ -175,7 +176,7 @@ class Glass extends StatelessWidget {
       borderRadius: borderRadius,
       child: blur
           ? BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              filter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
               child: body,
             )
           : body,
@@ -192,13 +193,13 @@ class Glass extends StatelessWidget {
         borderRadius: borderRadius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.30 : 0.04),
-            blurRadius: dark ? 14 : 9,
+            color: Colors.black.withValues(alpha: dark ? 0.30 : 0.03),
+            blurRadius: dark ? 16 : 14,
           ),
           BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.40 : 0.09),
-            blurRadius: dark ? 22 : 14,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: dark ? 0.38 : 0.06),
+            blurRadius: dark ? 24 : 22,
+            offset: const Offset(0, 6),
           ),
         ],
       ),

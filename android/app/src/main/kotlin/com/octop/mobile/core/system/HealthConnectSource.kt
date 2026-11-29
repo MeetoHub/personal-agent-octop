@@ -99,7 +99,7 @@ object HealthConnectSource {
     }
 
     suspend fun daily(ctx: Context, days: Int, includeToday: Boolean = false): JSONObject {
-        val n = days.coerceIn(1, 30)
+        val n = days.coerceIn(1, 365)
         val status = availability(ctx)
         val client = if (status == "available") {
             runCatching { HealthConnectClient.getOrCreate(ctx) }.getOrNull()
@@ -268,6 +268,61 @@ object HealthConnectSource {
     }
 
     /**
+     * 诊断：最近 N 天 Health Connect 里的步数记录，按「来源 App + 设备」分组。
+     * 用来回答「为什么只有几天步数」——是 HC 里本来就没有，还是某个 App 没写。
+     */
+    suspend fun stepSources(ctx: Context, days: Int = 90): JSONObject {
+        val status = availability(ctx)
+        if (status != "available") return fail("health_connect_$status")
+        val client = runCatching { HealthConnectClient.getOrCreate(ctx) }.getOrNull()
+            ?: return fail("health_connect_unavailable")
+        val granted = runCatching {
+            client.permissionController.getGrantedPermissions()
+        }.getOrDefault(emptySet())
+        val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
+        if (stepsPermission !in granted) return fail("permission_denied")
+        val zone = ZoneId.systemDefault()
+        val end = Instant.now()
+        val start = LocalDate.now(zone)
+            .minusDays((days.coerceIn(1, 365) - 1).toLong())
+            .atStartOfDay(zone)
+            .toInstant()
+        val records = runCatching {
+            client.readRecords(
+                ReadRecordsRequest(
+                    recordType = StepsRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                    pageSize = 5000,
+                )
+            ).records
+        }.getOrDefault(emptyList())
+        val grouped = LinkedHashMap<String, MutableMap<String, Any>>()
+        for (record in records) {
+            val pkg = record.metadata.dataOrigin.packageName
+            val model = record.metadata.device?.model ?: ""
+            val key = "$pkg|$model"
+            val date = record.startTime.atZone(zone).toLocalDate().toString()
+            val entry = grouped.getOrPut(key) {
+                mutableMapOf(
+                    "package" to pkg,
+                    "model" to model,
+                    "count" to 0,
+                    "steps" to 0L,
+                    "first" to date,
+                    "last" to date,
+                )
+            }
+            entry["count"] = (entry["count"] as Int) + 1
+            entry["steps"] = (entry["steps"] as Long) + record.count
+            if (date < entry["first"] as String) entry["first"] = date
+            if (date > entry["last"] as String) entry["last"] = date
+        }
+        val arr = JSONArray()
+        grouped.values.forEach { arr.put(JSONObject(it)) }
+        return ok(JSONObject().put("days", days).put("sources", arr))
+    }
+
+    /**
      * 没有 Health Connect 步数时的兜底：
      * 今天用手机计步器的当日累计，过去几天用之前存下来的估算。
      */
@@ -307,4 +362,7 @@ object HealthConnectSource {
     }
 
     private fun ok(data: JSONObject): JSONObject = JSONObject().put("ok", true).put("data", data)
+
+    private fun fail(reason: String): JSONObject =
+        JSONObject().put("ok", false).put("error", reason)
 }

@@ -103,12 +103,22 @@ class _ExpertDetailScreenState extends ConsumerState<ExpertDetailScreen> {
 
   bool get _archived => _archivedOverride ?? (_expert?.isArchived == true);
 
+  String? _parentName(Expert? expert) {
+    final id = expert?.parentAgentId;
+    if (id == null || id.isEmpty) return null;
+    for (final e in ref.read(workspaceProvider).experts) {
+      if (e.id == id) return e.name;
+    }
+    return id;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.octop;
     final d = _detail;
     final expert = _expert;
     final library = ref.watch(workspaceProvider).library;
+    final parentName = _parentName(expert);
     return SafeArea(
       bottom: false,
       child: Column(
@@ -161,7 +171,7 @@ class _ExpertDetailScreenState extends ConsumerState<ExpertDetailScreen> {
                     onTap: _pickAvatar,
                   ),
                 ],
-                if (!_isRoot && expert != null)
+                if (!_isRoot)
                   _HeaderAction(
                     icon: 'refresh-cw',
                     label: _archived ? '恢复' : '归档',
@@ -190,10 +200,23 @@ class _ExpertDetailScreenState extends ConsumerState<ExpertDetailScreen> {
                                 expert: expert,
                                 archived: _archived,
                                 isRoot: _isRoot,
+                                parentName: parentName,
                                 onResetAvatar: _resetAvatar,
                               ),
                               const SizedBox(height: 12),
                               _MemoryCard(memory: d.memory),
+                              const SizedBox(height: 12),
+                              _DocCard(
+                                title: '强记忆 · MEMORY.md',
+                                hint: '还没有 MEMORY.md。',
+                                content: d.memoryDoc,
+                              ),
+                              const SizedBox(height: 12),
+                              _DocCard(
+                                title: '用户画像 · USER.md',
+                                hint: '还没有 USER.md。',
+                                content: d.userDoc,
+                              ),
                               const SizedBox(height: 12),
                               _CapabilityCard(
                                 detail: d,
@@ -201,18 +224,6 @@ class _ExpertDetailScreenState extends ConsumerState<ExpertDetailScreen> {
                               ),
                               const SizedBox(height: 12),
                               _ChannelCard(detail: d),
-                              const SizedBox(height: 12),
-                              _DocCard(
-                                title: 'MEMORY.md',
-                                hint: '还没有长期记忆文档。',
-                                content: d.memoryDoc,
-                              ),
-                              const SizedBox(height: 12),
-                              _DocCard(
-                                title: 'USER.md',
-                                hint: '还没有用户画像文档。',
-                                content: d.userDoc,
-                              ),
                               if (d.welcome.trim().isNotEmpty) ...[
                                 const SizedBox(height: 12),
                                 _IntroCard(text: d.welcome),
@@ -280,6 +291,7 @@ class _ExpertDetailScreenState extends ConsumerState<ExpertDetailScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) {
+      ExpertAvatar.clearCache();
       await _load();
       await ref.read(workspaceProvider.notifier).refresh();
     }
@@ -291,6 +303,7 @@ class _ExpertDetailScreenState extends ConsumerState<ExpertDetailScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) {
+      ExpertAvatar.clearCache();
       await _load();
       await ref.read(workspaceProvider.notifier).refresh();
     }
@@ -337,7 +350,13 @@ class _ExpertDetailScreenState extends ConsumerState<ExpertDetailScreen> {
       _busy = false;
       if (res.ok) _archivedOverride = archive;
     });
-    if (res.ok) await ref.read(workspaceProvider.notifier).refresh();
+    if (res.ok) {
+      await ref.read(workspaceProvider.notifier).refresh();
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('操作没成功，请稍后再试')),
+      );
+    }
   }
 }
 
@@ -381,6 +400,7 @@ class _HeadCard extends StatelessWidget {
     required this.expert,
     required this.archived,
     required this.isRoot,
+    required this.parentName,
     required this.onResetAvatar,
   });
 
@@ -388,12 +408,14 @@ class _HeadCard extends StatelessWidget {
   final Expert? expert;
   final bool archived;
   final bool isRoot;
+  final String? parentName;
   final VoidCallback onResetAvatar;
 
   @override
   Widget build(BuildContext context) {
     final c = context.octop;
     final tint = expert == null ? c.brand : Color(expert!.color);
+    final running = detail.state == 'running';
     return OctopCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -420,38 +442,41 @@ class _HeadCard extends StatelessWidget {
                         color: c.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      [
-                        isRoot ? '根智能体' : '领域成员',
-                        if (domainLabel(expert?.domain) != null)
-                          domainLabel(expert?.domain)!,
-                        if (detail.model.trim().isNotEmpty) detail.model,
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: c.textTertiary),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
+                    const SizedBox(height: 5),
+                    Row(
                       children: [
-                        Tag(
-                          text: archived
-                              ? '已归档'
-                              : (detail.state.trim().isEmpty
-                                  ? '未知'
-                                  : detail.state),
-                          color: archived ? c.textTertiary : c.success,
+                        StatusDot(
+                          color: running ? c.success : c.textTertiary,
+                          size: 7,
                         ),
-                        if (detail.visibility.trim().isNotEmpty)
-                          Tag(text: detail.visibility, color: c.brand),
+                        const SizedBox(width: 6),
+                        Text(
+                          running
+                              ? '运行中'
+                              : (detail.state.trim().isEmpty
+                                  ? '未知状态'
+                                  : detail.state),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: running ? c.success : c.textTertiary,
+                          ),
+                        ),
+                        if (detail.visibility.trim().isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Text(
+                            detail.visibility,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: c.textTertiary,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ],
                 ),
               ),
-              if (detail.iconUrl.trim().isNotEmpty)
+              if (isRoot)
                 Pressable(
                   onTap: onResetAvatar,
                   child: Text(
@@ -470,6 +495,33 @@ class _HeadCard extends StatelessWidget {
                 height: 20 / 13,
                 color: c.textSecondary,
               ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Tag(
+                text: isRoot ? '根智能体' : '领域团队',
+                color: isRoot ? c.brand : c.textTertiary,
+              ),
+              if (domainLabel(expert?.domain) != null)
+                Tag(
+                  text: domainLabel(expert?.domain)!,
+                  color: c.textTertiary,
+                ),
+              if (archived) Tag(text: '已归档', color: c.textTertiary),
+              if (detail.persona.trim().isNotEmpty)
+                Tag(text: '人格 ${detail.persona}', color: c.brand),
+              Tag(text: '${detail.tools.length} 个工具', color: c.textTertiary),
+            ],
+          ),
+          if (!isRoot && parentName != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              '上级 · $parentName',
+              style: TextStyle(fontSize: 11, color: c.textTertiary),
             ),
           ],
         ],
@@ -600,26 +652,65 @@ class _CapabilityCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          _CapLine(label: '人格', value: detail.persona),
-          _CapLine(label: '知识库', value: kbNames.join('、')),
-          _CapLine(label: '技能包', value: detail.skillPackageIds.join('、')),
-          _CapLine(label: 'MCP', value: detail.mcpServers.join('、')),
-          const SizedBox(height: 8),
-          if (detail.tools.isEmpty)
-            Text(
-              '还没有启用工具。',
-              style: TextStyle(fontSize: 12, color: c.textTertiary),
-            )
-          else
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final tool in detail.tools) Tag(text: tool),
-              ],
-            ),
+          _CapLine(
+            label: '知识库',
+            value: kbNames.isEmpty ? '未挂载' : '${kbNames.length} 个',
+          ),
+          if (kbNames.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _TagRow(items: kbNames, color: c.brand),
+          ],
+          const SizedBox(height: 14),
+          _CapLine(
+            label: '技能包',
+            value: detail.skillPackageIds.isEmpty
+                ? '未挂载'
+                : '${detail.skillPackageIds.length} 个',
+          ),
+          if (detail.skillPackageIds.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _TagRow(items: detail.skillPackageIds, color: c.textTertiary),
+          ],
+          const SizedBox(height: 14),
+          _CapLine(
+            label: 'MCP 服务',
+            value: detail.mcpServers.isEmpty
+                ? '未配置'
+                : '${detail.mcpServers.length} 个',
+          ),
+          if (detail.mcpServers.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _TagRow(items: detail.mcpServers, color: c.textTertiary),
+          ],
+          const SizedBox(height: 14),
+          _CapLine(
+            label: '工具',
+            value: detail.tools.isEmpty ? '无' : '${detail.tools.length} 个已启用',
+          ),
+          if (detail.tools.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _TagRow(items: detail.tools, color: c.textTertiary),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _TagRow extends StatelessWidget {
+  const _TagRow({required this.items, required this.color});
+
+  final List<String> items;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final item in items) Tag(text: item, color: color),
+      ],
     );
   }
 }

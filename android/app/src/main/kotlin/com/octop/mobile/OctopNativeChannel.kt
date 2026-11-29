@@ -28,8 +28,10 @@ import com.wangzan101.mika.core.shell.BuiltinShellFailure
 import com.wangzan101.mika.core.shell.BuiltinShellStatus
 import com.octop.mobile.core.auth.TokenStore
 import com.octop.mobile.core.system.HealthConnectSource
+import com.octop.mobile.core.system.LocalWeather
 import com.octop.mobile.core.system.StepCounter
 import com.octop.mobile.core.system.UsageStatsSource
+import com.octop.mobile.core.system.WeatherCache
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +41,31 @@ import kotlinx.coroutines.withContext
 /** Dart 与 Android 系统能力之间的薄通道；密钥始终留在原生。 */
 object OctopNativeChannel {
     private const val NAME = "octop/native"
+    private const val WEATHER_PERMISSION_REQ = 2001
+    private const val ACTIVITY_PERMISSION_REQ = 2002
+    private var weatherPermissionResult: MethodChannel.Result? = null
+    private var activityPermissionResult: MethodChannel.Result? = null
 
-    fun register(activity: Activity, engine: FlutterEngine) {
+    fun onPermissionResult(requestCode: Int, grantResults: IntArray) {
+        val granted = grantResults.isNotEmpty() &&
+            grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        when (requestCode) {
+            WEATHER_PERMISSION_REQ -> {
+                weatherPermissionResult?.success(granted)
+                weatherPermissionResult = null
+            }
+            ACTIVITY_PERMISSION_REQ -> {
+                activityPermissionResult?.success(granted)
+                activityPermissionResult = null
+            }
+        }
+    }
+
+    fun register(
+        activity: Activity,
+        engine: FlutterEngine,
+        healthPermissions: androidx.activity.result.ActivityResultLauncher<Set<String>>? = null,
+    ) {
         val pip = PipTextureBridge(activity, engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, NAME)
             .setMethodCallHandler { call, result ->
@@ -129,20 +154,25 @@ object OctopNativeChannel {
                     }
 
                     "vibrate" -> {
-                        val ms = call.argument<Int>("ms") ?: 5
+                        val ms = (call.argument<Int>("ms") ?: 8).coerceAtLeast(1)
                         runCatching {
-                            val v = activity.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                            if (v != null) {
+                            val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                                val manager = activity.getSystemService(
+                                    android.content.Context.VIBRATOR_MANAGER_SERVICE
+                                ) as? android.os.VibratorManager
+                                manager?.defaultVibrator
+                            } else {
+                                @Suppress("DEPRECATION")
+                                activity.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                            }
+                            if (vibrator != null && vibrator.hasVibrator()) {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                    v.vibrate(
-                                        VibrationEffect.createOneShot(
-                                            ms.toLong(),
-                                            VibrationEffect.DEFAULT_AMPLITUDE
-                                        )
+                                    vibrator.vibrate(
+                                        VibrationEffect.createOneShot(ms.toLong(), 120)
                                     )
                                 } else {
                                     @Suppress("DEPRECATION")
-                                    v.vibrate(ms.toLong())
+                                    vibrator.vibrate(ms.toLong())
                                 }
                             }
                         }
@@ -361,6 +391,11 @@ object OctopNativeChannel {
                                 "calendar" to SystemBridge.has(activity, Manifest.permission.READ_CALENDAR),
                                 "location" to (SystemBridge.has(activity, Manifest.permission.ACCESS_FINE_LOCATION) ||
                                     SystemBridge.has(activity, Manifest.permission.ACCESS_COARSE_LOCATION)),
+                                "photos" to if (Build.VERSION.SDK_INT >= 33) {
+                                    SystemBridge.has(activity, Manifest.permission.READ_MEDIA_IMAGES)
+                                } else {
+                                    SystemBridge.has(activity, Manifest.permission.READ_EXTERNAL_STORAGE)
+                                },
                                 "notifications" to notifications
                             )
                         )
@@ -403,17 +438,75 @@ object OctopNativeChannel {
                     }
 
                     "phone.requestDataPermissions" -> {
+                        val perms = mutableListOf(
+                            Manifest.permission.READ_CONTACTS,
+                            Manifest.permission.READ_SMS,
+                            Manifest.permission.READ_CALENDAR,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        )
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            perms += Manifest.permission.READ_MEDIA_IMAGES
+                        } else {
+                            perms += Manifest.permission.READ_EXTERNAL_STORAGE
+                        }
                         ActivityCompat.requestPermissions(
                             activity,
-                            arrayOf(
-                                Manifest.permission.READ_CONTACTS,
-                                Manifest.permission.READ_SMS,
-                                Manifest.permission.READ_CALENDAR,
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ),
+                            perms.toTypedArray(),
                             1003
                         )
+                        result.success(null)
+                    }
+
+                    "overlay.granted" -> {
+                        result.success(android.provider.Settings.canDrawOverlays(activity))
+                    }
+
+                    "overlay.openSettings" -> {
+                        runCatching {
+                            activity.startActivity(
+                                Intent(
+                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:${activity.packageName}")
+                                )
+                            )
+                        }
+                        result.success(null)
+                    }
+
+                    "phone.openNotificationAccess" -> {
+                        runCatching {
+                            activity.startActivity(
+                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                            )
+                        }
+                        result.success(null)
+                    }
+
+                    "phone.devFlags" -> {
+                        val cr = activity.contentResolver
+                        val dev = runCatching {
+                            com.wangzan101.mika.cap.phone.setup.DeveloperSettings
+                                .developerOptions(cr)
+                        }.getOrDefault(false)
+                        val wireless = runCatching {
+                            com.wangzan101.mika.cap.phone.setup.DeveloperSettings
+                                .wirelessDebugging(cr)
+                        }.getOrDefault(false)
+                        result.success(
+                            mapOf(
+                                "developerOptions" to dev,
+                                "wirelessDebugging" to wireless
+                            )
+                        )
+                    }
+
+                    "phone.openWirelessDebugging" -> {
+                        runCatching {
+                            val page = com.wangzan101.mika.cap.phone.setup.DeveloperSettings
+                                .wirelessDebuggingPage().first()
+                            activity.startActivity(page)
+                        }
                         result.success(null)
                     }
 
@@ -434,6 +527,109 @@ object OctopNativeChannel {
                         }
                         result.success(null)
                     }
+                    "weather.now" -> CoroutineScope(Dispatchers.IO).launch(Dispatchers.IO) {
+                        val granted = LocalWeather.hasPermission(activity)
+                        val cached = runCatching { WeatherCache.cached(activity) }.getOrNull()
+                        val fresh = if (granted) {
+                            runCatching { WeatherCache.refreshIfNeeded(activity) }.getOrNull()
+                        } else {
+                            null
+                        }
+                        val now = fresh ?: cached
+                        withContext(Dispatchers.Main) {
+                            result.success(
+                                mapOf(
+                                    "granted" to granted,
+                                    "place" to (now?.place ?: ""),
+                                    "tempC" to (now?.tempC ?: 0),
+                                    "text" to (now?.text ?: ""),
+                                    "emoji" to (now?.emoji ?: ""),
+                                    "highC" to now?.highC,
+                                    "lowC" to now?.lowC
+                                )
+                            )
+                        }
+                    }
+
+                    "weather.request" -> {
+                        if (LocalWeather.hasPermission(activity)) {
+                            result.success(true)
+                        } else {
+                            weatherPermissionResult = result
+                            ActivityCompat.requestPermissions(
+                                activity,
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                ),
+                                WEATHER_PERMISSION_REQ
+                            )
+                        }
+                    }
+
+                    "health.granted" -> CoroutineScope(Dispatchers.IO).launch(Dispatchers.IO) {
+                        val list = runCatching {
+                            HealthConnectSource.grantedPermissions(activity).toList()
+                        }.getOrDefault(emptyList())
+                        withContext(Dispatchers.Main) { result.success(list) }
+                    }
+
+                    "health.openSettings" -> {
+                        runCatching {
+                            activity.startActivity(HealthConnectSource.settingsIntent(activity))
+                        }
+                        result.success(null)
+                    }
+
+                    "health.install" -> {
+                        runCatching {
+                            val market = Intent(
+                                Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "market://details?id=com.google.android.apps.healthdata"
+                                )
+                            )
+                            if (market.resolveActivity(activity.packageManager) != null) {
+                                activity.startActivity(market)
+                            } else {
+                                activity.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(
+                                            "https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata"
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                        result.success(null)
+                    }
+
+                    "health.activityGranted" -> {
+                        val ok = ContextCompat.checkSelfPermission(
+                            activity,
+                            Manifest.permission.ACTIVITY_RECOGNITION
+                        ) == PackageManager.PERMISSION_GRANTED
+                        result.success(ok)
+                    }
+
+                    "health.requestActivity" -> {
+                        if (ContextCompat.checkSelfPermission(
+                                activity,
+                                Manifest.permission.ACTIVITY_RECOGNITION
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(true)
+                        } else {
+                            activityPermissionResult = result
+                            ActivityCompat.requestPermissions(
+                                activity,
+                                arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
+                                ACTIVITY_PERMISSION_REQ
+                            )
+                        }
+                    }
+
                     "health.status" -> CoroutineScope(Dispatchers.IO).launch(Dispatchers.IO) {
                         val availability = HealthConnectSource.availability(activity)
                         val granted = runCatching {
@@ -490,18 +686,54 @@ object OctopNativeChannel {
                         }
                     }
 
+                    "health.stepSources" -> {
+                        val days = call.argument<Int>("days") ?: 90
+                        CoroutineScope(Dispatchers.IO).launch {
+                            val json = runCatching {
+                                HealthConnectSource.stepSources(activity, days)
+                            }.getOrNull()?.toString() ?: ""
+                            withContext(Dispatchers.Main) { result.success(json) }
+                        }
+                    }
+
                     "health.requestPermissions" -> {
-                        runCatching {
-                            val contract = PermissionController.createRequestPermissionResultContract()
-                            activity.startActivityForResult(
-                                contract.createIntent(
+                        val status = HealthConnectSource.availability(activity)
+                        if (status != "available") {
+                            // 设备没有/需要更新 Health Connect，交给 Dart 去引导安装
+                            result.error("health_unavailable", status, null)
+                        } else if (healthPermissions != null) {
+                            // 正确姿势：ComponentActivity 的 ActivityResultRegistry
+                            runCatching {
+                                healthPermissions.launch(HealthConnectSource.allPermissions())
+                            }.onSuccess {
+                                result.success(true)
+                            }.onFailure {
+                                result.error(
+                                    "health_permission",
+                                    it.message ?: it.javaClass.simpleName,
+                                    null
+                                )
+                            }
+                        } else {
+                            // 兜底（理论上不会走到）：普通 Activity 启动
+                            runCatching {
+                                val contract =
+                                    PermissionController.createRequestPermissionResultContract()
+                                val intent = contract.createIntent(
                                     activity,
                                     HealthConnectSource.allPermissions()
-                                ),
-                                1002
-                            )
+                                )
+                                activity.startActivity(intent)
+                            }.onSuccess {
+                                result.success(true)
+                            }.onFailure {
+                                result.error(
+                                    "health_permission",
+                                    it.message ?: it.javaClass.simpleName,
+                                    null
+                                )
+                            }
                         }
-                        result.success(null)
                     }
 
                     "usage.openSettings" -> {

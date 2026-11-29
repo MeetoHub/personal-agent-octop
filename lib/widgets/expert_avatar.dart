@@ -24,12 +24,18 @@ class ExpertAvatar extends StatefulWidget {
   final double slot;
   final AvatarImageLoader? imageLoader;
 
+  /// 换头像 / 恢复默认后调用，避免列表和详情继续拿旧图。
+  static void clearCache() => _ExpertAvatarState.clearCache();
+
   @override
   State<ExpertAvatar> createState() => _ExpertAvatarState();
 }
 
 class _ExpertAvatarState extends State<ExpertAvatar> {
   static final Map<String, Future<_AvatarData?>> _cache = {};
+
+  /// 换头像 / 恢复默认后必须清掉，否则列表和详情一直拿旧图。
+  static void clearCache() => _cache.clear();
 
   _AvatarData? _data;
   bool _failed = false;
@@ -110,6 +116,7 @@ class _ExpertAvatarState extends State<ExpertAvatar> {
             data.bytes,
             fit: BoxFit.contain,
             gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _fallback(slot, radius),
           ),
         );
       }
@@ -122,6 +129,7 @@ class _ExpertAvatarState extends State<ExpertAvatar> {
             data.bytes,
             fit: BoxFit.cover,
             gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _fallback(slot, radius),
           ),
         ),
       );
@@ -139,6 +147,10 @@ class _ExpertAvatarState extends State<ExpertAvatar> {
       );
     }
 
+    return _fallback(slot, radius);
+  }
+
+  Widget _fallback(double slot, BorderRadius radius) {
     return Container(
       width: slot,
       height: slot,

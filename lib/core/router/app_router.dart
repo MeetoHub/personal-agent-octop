@@ -1,9 +1,6 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/api/hub_api.dart';
-import '../../core/api/octop_api.dart';
-import '../../core/api/octop_client.dart';
 import '../../features/brief/brief_screen.dart';
 import '../../features/browser/browser_overlay.dart';
 import '../../features/chat/chat_screen.dart';
@@ -14,16 +11,18 @@ import '../../features/knowledge/knowledge_folder_screen.dart';
 import '../../features/memory/memory_screen.dart';
 import '../../features/placeholder/placeholder_screen.dart';
 import '../../features/settings/app_settings_screen.dart';
+import '../../features/settings/channels_screen.dart';
 import '../../features/settings/cloud_screen.dart';
 import '../../features/settings/connectors_screen.dart';
 import '../../features/settings/health_data_screen.dart';
-import '../../features/settings/json_settings_screen.dart';
 import '../../features/settings/models_screen.dart';
 import '../../features/settings/phone_control_screen.dart';
 import '../../features/settings/plugins_screen.dart';
 import '../../features/settings/security_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/settings/skills_screen.dart';
+import '../../features/settings/storage_screen.dart';
+import '../../features/settings/users_screen.dart';
 import '../../features/settings/usage_screen.dart';
 import '../../features/settings/worker_template_screen.dart';
 import '../../features/shell/main_shell.dart';
@@ -87,6 +86,11 @@ final appRouter = GoRouter(
           _fadePage(state, const AppSettingsScreen()),
     ),
     GoRoute(
+      path: '/settings/channels',
+      pageBuilder: (context, state) =>
+          _fadePage(state, const ChannelsScreen()),
+    ),
+    GoRoute(
       path: '/settings/connectors',
       pageBuilder: (context, state) =>
           _fadePage(state, const ConnectorsScreen()),
@@ -97,26 +101,13 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/settings/users',
-      pageBuilder: (context, state) => _fadePage(
-        state,
-        const SettingsJsonScreen(
-          title: '用户管理',
-          subtitle: '谁能用这个本体',
-          emptyText: '没有用户数据。',
-          loader: _loadUsers,
-        ),
-      ),
+      pageBuilder: (context, state) =>
+          _fadePage(state, const UsersScreen()),
     ),
     GoRoute(
       path: '/settings/storage',
-      pageBuilder: (context, state) => _fadePage(
-        state,
-        const SettingsJsonScreen(
-          title: '存储管理',
-          subtitle: '文件存在哪',
-          loader: _loadStorage,
-        ),
-      ),
+      pageBuilder: (context, state) =>
+          _fadePage(state, const StorageScreen()),
     ),
     GoRoute(
       path: '/settings/security',
@@ -211,11 +202,6 @@ final appRouter = GoRouter(
   ],
   errorBuilder: (context, state) => const PlaceholderScreen(title: '页面不存在'),
 );
-
-Future<OctopResponse> _loadUsers(OctopApi api, HubApi hub) => hub.users();
-
-Future<OctopResponse> _loadStorage(OctopApi api, HubApi hub) =>
-    hub.adminStorageBackends();
 
 CustomTransitionPage<void> _fadePage(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(

@@ -52,6 +52,23 @@ ThemeData buildOctopTheme(OctopColors c) {
       elevation: 0,
       scrolledUnderElevation: 0,
     ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? c.onBrand
+            : Colors.white,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? c.brand
+            : c.bgTertiary,
+      ),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? c.brand
+            : c.borderInput,
+      ),
+    ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: c.brand,
       selectionColor: c.brandBg,

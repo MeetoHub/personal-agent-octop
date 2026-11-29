@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 知识库文件预览：下载到 cache/kb_preview/ 后交给系统查看器 -->
     <cache-path name="kb_preview" path="kb_preview/" />
+    <cache-path name="media" path="media/" />
+    <cache-path name="voice" path="voice/" />
 </paths>

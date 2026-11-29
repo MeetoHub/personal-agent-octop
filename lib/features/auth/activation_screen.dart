@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:material_ui/material_ui.dart';
@@ -360,6 +361,28 @@ class _QrDialogState extends State<_QrDialog> {
     detectionSpeed: DetectionSpeed.noDuplicates,
   );
   bool _handled = false;
+  String? _hint;
+
+  Future<void> _pickFromGallery() async {
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty) return;
+    final path = files.first.path;
+    if (path == null || path.isEmpty) return;
+    try {
+      final capture = await _controller.analyzeImage(path);
+      for (final barcode in capture?.barcodes ?? const <Barcode>[]) {
+        final raw = barcode.rawValue;
+        if (raw != null && raw.trim().isNotEmpty) {
+          _handled = true;
+          if (mounted) Navigator.of(context).pop(raw);
+          return;
+        }
+      }
+      if (mounted) setState(() => _hint = '这张图里没识别到二维码');
+    } catch (_) {
+      if (mounted) setState(() => _hint = '图片识别失败，换一张或直接粘贴激活码');
+    }
+  }
 
   @override
   void dispose() {
@@ -411,10 +434,34 @@ class _QrDialogState extends State<_QrDialog> {
             left: 0,
             right: 0,
             bottom: 46,
-            child: const Text(
-              '把激活二维码放进框内',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white70, fontSize: 13),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  '把激活二维码放进框内',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                if (_hint != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _hint!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: _pickFromGallery,
+                  child: const Text(
+                    '从相册选图',
+                    style: TextStyle(color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
             ),
           ),
           Positioned(

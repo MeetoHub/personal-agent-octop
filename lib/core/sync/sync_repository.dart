@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:dio/dio.dart' show DioMediaType, FormData, MultipartFile;
 import 'package:flutter/foundation.dart';
 
@@ -326,6 +327,43 @@ class SyncRepository {
     return res.ok ? res.body : null;
   }
 
+  /// 云端语音转写：只有网页端配好 STT 服务商才可用。
+  Future<String?> transcribeVoice(
+    Uint8List bytes,
+    String filename,
+    String mime,
+  ) async {
+    final res = await _client.request(
+      'POST',
+      '/api/voice/stt',
+      body: _multipart('audio', bytes, filename, mime),
+    );
+    if (!res.ok) return null;
+    try {
+      final root = jsonDecode(res.body);
+      if (root is Map) {
+        final text = '${root['text'] ?? ''}'.trim();
+        return text.isEmpty ? null : text;
+      }
+    } catch (_) {
+      // 返回不是 JSON 就当转写失败，让调用方给提示
+    }
+    return null;
+  }
+
+  /// 云端语音能力：{stt, tts, stt_realtime}；没配置时 stt 为空。
+  Future<Map<String, dynamic>?> voiceActive() async {
+    final res = await _client.request('GET', '/api/voice/active');
+    if (!res.ok) return null;
+    try {
+      final root = jsonDecode(res.body);
+      if (root is Map) return Map<String, dynamic>.from(root);
+    } catch (_) {
+      // 忽略解析失败
+    }
+    return null;
+  }
+
   /// 新建会话，返回 {thread_id, session_key}。
   Future<String?> createThreadJson(String agentId) async {
     final res = await _client.request(
@@ -381,6 +419,27 @@ class SyncRepository {
 
   Future<String?> agentJson(String agentId) async {
     final res = await _client.request('GET', '/api/agents/$agentId');
+    return res.ok ? res.body : null;
+  }
+
+  /// 健康数据按天回传云端（POST /api/health-data/days），按 date upsert。
+  /// body 形如 `{"days":[{date:"YYYY-MM-DD", steps:…}]}`，单次最多 400 条。
+  Future<bool> pushHealthDays(List<Map<String, Object?>> days) async {
+    if (days.isEmpty) return true;
+    final res = await _client.request(
+      'POST',
+      '/api/health-data/days',
+      body: <String, dynamic>{'days': days},
+    );
+    return res.ok;
+  }
+
+  /// 读回云端已存的健康日数据（调试用）；失败返回 null。
+  Future<String?> healthDataDays({int days = 90}) async {
+    final res = await _client.request(
+      'GET',
+      '/api/health-data/days?days=$days',
+    );
     return res.ok ? res.body : null;
   }
 

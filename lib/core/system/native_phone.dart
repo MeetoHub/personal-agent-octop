@@ -11,6 +11,7 @@ class PhoneStatus {
     required this.sms,
     required this.calendar,
     required this.location,
+    required this.photos,
     required this.notifications,
   });
 
@@ -23,6 +24,7 @@ class PhoneStatus {
   final bool sms;
   final bool calendar;
   final bool location;
+  final bool photos;
   final bool notifications;
 }
 
@@ -61,6 +63,7 @@ class NativePhone {
       sms: v['sms'] == true,
       calendar: v['calendar'] == true,
       location: v['location'] == true,
+      photos: v['photos'] == true,
       notifications: v['notifications'] == true,
     );
   }
@@ -89,4 +92,22 @@ class NativePhone {
 
   static Future<void> openDeveloperSettings() =>
       _channel.invokeMethod<void>('phone.openDeveloperSettings');
+
+  static Future<void> openNotificationAccess() =>
+      _channel.invokeMethod<void>('phone.openNotificationAccess');
+
+  static Future<({bool developerOptions, bool wirelessDebugging})>
+      devFlags() async {
+    final v = await _channel.invokeMapMethod<String, Object?>(
+          'phone.devFlags',
+        ) ??
+        const {};
+    return (
+      developerOptions: v['developerOptions'] == true,
+      wirelessDebugging: v['wirelessDebugging'] == true,
+    );
+  }
+
+  static Future<void> openWirelessDebugging() =>
+      _channel.invokeMethod<void>('phone.openWirelessDebugging');
 }

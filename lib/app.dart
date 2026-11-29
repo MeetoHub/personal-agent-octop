@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -5,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/health/health_sync.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/octop_theme.dart';
 import 'core/theme/octop_tokens.dart';
@@ -22,20 +25,30 @@ class OctopApp extends StatefulWidget {
   State<OctopApp> createState() => _OctopAppState();
 }
 
-class _OctopAppState extends State<OctopApp> {
+class _OctopAppState extends State<OctopApp> with WidgetsBindingObserver {
   late final ThemeController _theme;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _theme = ThemeController();
     _theme.load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _theme.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 回到前台且距上次健康数据同步超过 1 小时，补推一次；未登录时内部会跳过。
+    if (state == AppLifecycleState.resumed) {
+      unawaited(HealthSync.instance.onAppResumed());
+    }
   }
 
   @override
@@ -147,7 +160,14 @@ class _OctopAppState extends State<OctopApp> {
   ];
 
   static Widget _background(BuildContext context, Widget? child) =>
-      AuroraBackground(child: child);
+      AuroraBackground(
+        // 部分二级页不是 Scaffold 直接挂载的，缺 Material 祖先时
+        // 文本会带黄色双下划线（debug 下的 missing-Material 提示）。
+        child: Material(
+          type: MaterialType.transparency,
+          child: child ?? const SizedBox.shrink(),
+        ),
+      );
 }
 
 class _Splash extends StatelessWidget {

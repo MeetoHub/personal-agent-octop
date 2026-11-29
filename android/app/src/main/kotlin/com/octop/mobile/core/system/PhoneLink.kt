@@ -217,13 +217,23 @@ object PhoneLink {
                 when {
                     foreground != null -> foreground
                     control != null -> control
+                    // includeToday=true：助手问「今天步数/今天用机」时必须带上今天，
+                    // 否则 days=1 只会拿到昨天，看起来像「读不到步数」。
                     tool == PhoneTools.HEALTH_DAILY || tool == PhoneTools.HEALTH_SUMMARY ->
                         withContext(Dispatchers.IO) {
-                            HealthConnectSource.daily(ctx, args.optInt("days", 1))
+                            HealthConnectSource.daily(
+                                ctx,
+                                args.optInt("days", 1),
+                                includeToday = true
+                            )
                         }
                     tool == PhoneTools.USAGE_DAILY ->
                         withContext(Dispatchers.IO) {
-                            UsageStatsSource.daily(ctx, args.optInt("days", 1))
+                            UsageStatsSource.daily(
+                                ctx,
+                                args.optInt("days", 1),
+                                includeToday = true
+                            )
                         }
                     tool == PhoneTools.WEATHER_FORECAST -> weatherResult(ctx)
                     // ContentResolver 查询会阻塞，别占着 OkHttp 的回调线程

@@ -7,6 +7,7 @@ import '../core/api/octop_client.dart';
 import '../core/auth/enrollment.dart';
 import '../core/auth/native_auth.dart';
 import 'package:flutter/services.dart';
+import '../core/health/health_sync.dart';
 import '../core/sync/sync_repository.dart';
 
 enum SessionStatus { checking, loggedOut, loggedIn }
@@ -93,6 +94,7 @@ class SessionController extends Notifier<SessionState> {
         endpoint: endpoint,
         hint: hint,
       );
+      _startHealthSync();
     } catch (e) {
       state = SessionState(
         status: SessionStatus.loggedOut,
@@ -187,6 +189,7 @@ class SessionController extends Notifier<SessionState> {
         status: SessionStatus.loggedIn,
         endpoint: normalized,
       );
+      _startHealthSync();
     } on DeviceKeyUnavailable catch (e) {
       state = state.copyWith(
         busy: false,
@@ -203,6 +206,7 @@ class SessionController extends Notifier<SessionState> {
     _client.updateEndpoint(endpoint, '');
     SyncRepository().setEndpointAndToken(endpoint, '');
     _linkStop();
+    HealthSync.instance.stop();
     state = SessionState(
       status: SessionStatus.loggedOut,
       endpoint: endpoint,
@@ -216,11 +220,18 @@ class SessionController extends Notifier<SessionState> {
     _client.updateEndpoint(endpoint, '');
     SyncRepository().setEndpointAndToken(endpoint, '');
     _linkStop();
+    HealthSync.instance.stop();
     state = SessionState(
       status: SessionStatus.loggedOut,
       endpoint: endpoint,
       error: '该设备已被移除，请在网页端重新授权',
     );
+  }
+
+  /// 登录成功/恢复会话后：开 6 小时定时同步，并立刻推一次。
+  void _startHealthSync() {
+    HealthSync.instance.start();
+    unawaited(HealthSync.instance.syncNow());
   }
 
   void _linkRestart() {

@@ -5,10 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/sync/sync_repository.dart';
 import '../core/ws/browser_stream.dart';
 
+/// 浏览器浮窗三态：浮窗（PIP）→ 半屏抽屉 → 全屏。
+enum BrowserStage { pip, half, full }
+
 class BrowserState {
   const BrowserState({
     this.visible = false,
-    this.expanded = false,
+    this.stage = BrowserStage.pip,
     this.frame,
     this.tabs = const [],
     this.url = '',
@@ -17,16 +20,19 @@ class BrowserState {
   });
 
   final bool visible;
-  final bool expanded;
+  final BrowserStage stage;
   final Uint8List? frame;
   final List<BrowserTab> tabs;
   final String url;
   final String status;
   final String? error;
 
+  /// 抽屉是否展开（半屏或全屏）；保留旧字段语义。
+  bool get expanded => stage != BrowserStage.pip;
+
   BrowserState copyWith({
     bool? visible,
-    bool? expanded,
+    BrowserStage? stage,
     Uint8List? frame,
     List<BrowserTab>? tabs,
     String? url,
@@ -36,7 +42,7 @@ class BrowserState {
   }) =>
       BrowserState(
         visible: visible ?? this.visible,
-        expanded: expanded ?? this.expanded,
+        stage: stage ?? this.stage,
         frame: frame ?? this.frame,
         tabs: tabs ?? this.tabs,
         url: url ?? this.url,
@@ -60,12 +66,12 @@ class BrowserController extends Notifier<BrowserState> {
   }
 
   void show() {
-    state = state.copyWith(visible: true);
+    state = state.copyWith(visible: true, stage: BrowserStage.pip);
     _ensureConnected();
   }
 
   void hide() {
-    state = state.copyWith(visible: false, expanded: false);
+    state = state.copyWith(visible: false, stage: BrowserStage.pip);
   }
 
   void toggle() {
@@ -76,12 +82,22 @@ class BrowserController extends Notifier<BrowserState> {
     }
   }
 
+  /// 展开到半屏（消息流小卡片 / 浮窗点击的默认目标）。
   void expand() {
-    state = state.copyWith(visible: true, expanded: true);
+    state = state.copyWith(visible: true, stage: BrowserStage.half);
     _ensureConnected();
   }
 
-  void collapse() => state = state.copyWith(expanded: false);
+  /// 展开到全屏。
+  void expandFull() {
+    state = state.copyWith(visible: true, stage: BrowserStage.full);
+    _ensureConnected();
+  }
+
+  /// 收起到浮窗；浏览器连接和画面都保留。
+  void collapse() {
+    state = state.copyWith(stage: BrowserStage.pip);
+  }
 
   void _ensureConnected() {
     if (_client != null) return;

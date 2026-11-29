@@ -199,10 +199,22 @@ class _BriefScreenState extends ConsumerState<BriefScreen> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              PillButton(
-                                text: '重试',
-                                filled: false,
-                                onTap: _load,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  PillButton(
+                                    text: '重试',
+                                    filled: false,
+                                    onTap: _load,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  PillButton(
+                                    text: '返回',
+                                    filled: false,
+                                    onTap: () =>
+                                        Navigator.of(context).maybePop(),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
