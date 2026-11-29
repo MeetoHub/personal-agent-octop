@@ -50,3 +50,8 @@ app.*.map.json
 # 原生预编译产物（由 tools/build_native_aar.ps1 生成）
 /android/app/libs/*.aar
 /android/app/libs/*.jar
+
+# Gradle / Kotlin 缓存与本机配置（android/ 与 native/ 两套构建都用）
+.gradle/
+.kotlin/
+local.properties

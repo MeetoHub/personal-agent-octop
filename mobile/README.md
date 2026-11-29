@@ -1,17 +1,21 @@
-# octop_mobile
+# mobile —— Octop 个人智能体手机端
 
-A new Flutter project.
+Flutter 工程，是手机端的唯一真源。原生能力（ADB/Shizuku、无障碍投屏、配对）
+由 `native/` 下的 mika-core、mika-phone 编译成 AAR/JAR 后接入。
 
-## Getting Started
+目录结构与构建命令见 [`docs/personal-agent/repo-layout.md`](../docs/personal-agent/repo-layout.md)。
 
-This project is a starting point for a Flutter application.
+## 最快上手
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+.\mobile\tools\flutter_dev.ps1 native   # 首次或改了 native/ 之后：重建 AAR/JAR
+.\mobile\tools\flutter_dev.ps1 run      # 编译并装到已连接的手机
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+也可以直接用 Flutter 官方命令：
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+cd mobile
+flutter pub get
+flutter run
+```

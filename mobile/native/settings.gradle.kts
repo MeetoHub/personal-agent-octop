@@ -27,7 +27,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OctopMobile"
-include(":app")
+// 这里只保留原生能力模块；应用壳由 Flutter 工程 mobile/ 负责。
+rootProject.name = "OctopMobileNative"
 include(":mika-core")
 include(":mika-phone")
