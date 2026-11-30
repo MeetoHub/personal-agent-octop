@@ -1,0 +1,17 @@
+<resources>
+    <string name="mika_a11y_label">Octop 手机控制</string>
+    <string name="mika_a11y_description">用于在其他应用上显示操控浮窗、读取界面元素并执行点击</string>
+
+    <!-- 实时小窗（与 Mika 同款文案） -->
+    <string name="pip_screen">Octop 的虚拟屏</string>
+    <string name="collapse">收起</string>
+    <string name="pip_close">这个任务不再显示小画面</string>
+    <string name="pip_unmute">恢复声音</string>
+    <string name="pip_mute">静音</string>
+    <string name="pip_back">在虚拟屏上返回</string>
+    <string name="pip_reopen">显示画面</string>
+    <string name="pip_closed_needs_you">等你处理</string>
+    <string name="pip_size_smaller">缩小画面</string>
+    <string name="pip_size_larger">放大画面</string>
+    <string name="pip_size_reset">恢复默认大小</string>
+</resources>
