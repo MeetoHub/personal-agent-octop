@@ -327,9 +327,7 @@ class TicketStore:
 
         if limit <= 0:
             return []
-        sql = (
-            f"SELECT {_TICKET_COLS} FROM tickets WHERE owner_user_id = ?"  # noqa: S608
-        )
+        sql = f"SELECT {_TICKET_COLS} FROM tickets WHERE owner_user_id = ?"  # noqa: S608
         params: list[Any] = [owner_user_id]
         if agent_id:
             sql += " AND agent_id = ?"
@@ -383,7 +381,7 @@ class TicketStore:
         ]
         sets_parts: list[str] = []
         params: list[Any] = []
-        for name, fragment, value in pairs:
+        for _name, fragment, value in pairs:
             if value is None:
                 continue
             sets_parts.append(fragment)
